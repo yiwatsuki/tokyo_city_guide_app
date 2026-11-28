@@ -652,8 +652,11 @@
       CACHE: "tokyo_city_guide_cache",
       LEVELS: "tokyo_city_guide_levels",
       COUNTS: "tokyo_city_guide_counts",
-      HISTORY: "tokyo_city_guide_history"
+      HISTORY: "tokyo_city_guide_history",
+      LEVEL_FILTER: "tokyo_city_guide_level_filter"
     };
+
+    const DEFAULT_LEVEL_FILTER = ["unattempted", "0"];
 
     let allQuizData = [];
     let currentQuizSet = [];
@@ -664,6 +667,32 @@
     let choiceCorrectCount = 0;
     let currentCourseName = "";
     let currentHistoryTab = "session";
+
+    function restoreLevelFilters() {
+      const saved = localStorage.getItem(STORAGE_KEYS.LEVEL_FILTER);
+      let valuesToCheck = DEFAULT_LEVEL_FILTER;
+
+      if (saved !== null) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            valuesToCheck = parsed;
+          }
+        } catch (e) {
+          console.warn("定着度フィルターの復元に失敗しました", e);
+        }
+      }
+
+      const checkboxes = document.querySelectorAll("#level-checkbox-group input[type='checkbox']");
+      checkboxes.forEach(cb => {
+        cb.checked = valuesToCheck.includes(cb.value);
+      });
+    }
+
+    function saveLevelFilters() {
+      const selected = getSelectedValues("level-checkbox-group");
+      localStorage.setItem(STORAGE_KEYS.LEVEL_FILTER, JSON.stringify(selected));
+    }
 
     function parseCSVRecords(text) {
       const records = [];
@@ -755,6 +784,8 @@
     }
 
     async function initQuizData() {
+      restoreLevelFilters();
+
       const cachedData = getCachedQuizData();
 
       if (cachedData && cachedData.length > 0) {
@@ -919,6 +950,7 @@
     }
 
     function onFilterChange() {
+      saveLevelFilters();
       const filtered = getFilteredQuizData();
       document.getElementById("target-count-info").innerText = `条件に合う出題対象: ${filtered.length}問`;
     }
@@ -1361,6 +1393,8 @@
         localStorage.removeItem(STORAGE_KEYS.LEVELS);
         localStorage.removeItem(STORAGE_KEYS.COUNTS);
         localStorage.removeItem(STORAGE_KEYS.CACHE);
+        localStorage.removeItem(STORAGE_KEYS.LEVEL_FILTER);
+        restoreLevelFilters();
         renderHistoryList();
       }
     }
