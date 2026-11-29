@@ -216,6 +216,15 @@
       font-size: 0.85rem;
     }
 
+    .acc-badge {
+      background-color: #f3e8fd;
+      color: #7627bb;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-weight: bold;
+      font-size: 0.85rem;
+    }
+
     .question-text {
       font-size: 1.15rem;
       font-weight: bold;
@@ -572,6 +581,25 @@
           </div>
         </div>
 
+        <div class="filter-box">
+          <div class="filter-header" onclick="toggleAccordion('accuracy-content', 'accuracy-icon')">
+            <span class="filter-title-text">④ 正答率・直近の正誤で絞り込み</span>
+            <span class="toggle-icon" id="accuracy-icon">▼</span>
+          </div>
+          <div class="filter-content" id="accuracy-content">
+            <div class="filter-action-bar">
+              <button class="filter-toggle-btn" onclick="toggleAllCheckboxes('accuracy-checkbox-group')">全選択/解除</button>
+            </div>
+            <div class="checkbox-group" id="accuracy-checkbox-group">
+              <label class="filter-label"><input type="checkbox" value="last_wrong" onchange="onFilterChange()"> ❌ 前回間違えた問題のみ</label>
+              <label class="filter-label"><input type="checkbox" value="no_record" checked onchange="onFilterChange()"> 🆕 正誤記録なし</label>
+              <label class="filter-label"><input type="checkbox" value="low" checked onchange="onFilterChange()"> 📉 正答率 50%未満</label>
+              <label class="filter-label"><input type="checkbox" value="mid" checked onchange="onFilterChange()"> 📊 正答率 50%〜79%</label>
+              <label class="filter-label"><input type="checkbox" value="high" checked onchange="onFilterChange()"> 📈 正答率 80%以上</label>
+            </div>
+          </div>
+        </div>
+
         <div style="text-align: center;">
           <div class="count-info" id="target-count-info">対象問題数: 0問</div>
           <div class="sync-status" id="sync-status"></div>
@@ -592,6 +620,7 @@
       <div class="quiz-header">
         <span id="quiz-progress">問題 1 / 10</span>
         <div class="badge-container">
+          <span class="acc-badge" id="acc-badge" style="display: none;"></span>
           <span class="mode-badge" id="mode-badge"></span>
           <span class="source-badge" id="source-badge" style="display: none;"></span>
           <span class="category-badge" id="category-badge" style="display: none;"></span>
@@ -653,45 +682,76 @@
       LEVELS: "tokyo_city_guide_levels",
       COUNTS: "tokyo_city_guide_counts",
       HISTORY: "tokyo_city_guide_history",
-      LEVEL_FILTER: "tokyo_city_guide_level_filter"
+      LEVEL_FILTER: "tokyo_city_guide_level_filter",
+      ACCURACY_FILTER: "tokyo_city_guide_accuracy_filter",
+      STATS: "tokyo_city_guide_question_stats"
     };
 
     const DEFAULT_LEVEL_FILTER = ["unattempted", "0"];
+    const DEFAULT_ACCURACY_FILTER = ["no_record", "low", "mid", "high"];
 
     let allQuizData = [];
     let currentQuizSet = [];
     let currentRoundWrongQuestions = [];
     let currentQuestionIndex = 0;
     let rememberedCount = 0;
-    let choiceQuestionCount = 0;
-    let choiceCorrectCount = 0;
+    let sessionCorrectCount = 0;
+    let currentChoiceIsCorrect = null;
     let currentCourseName = "";
     let currentHistoryTab = "session";
 
-    function restoreLevelFilters() {
-      const saved = localStorage.getItem(STORAGE_KEYS.LEVEL_FILTER);
-      let valuesToCheck = DEFAULT_LEVEL_FILTER;
+    function getStoredStats() {
+      const data = localStorage.getItem(STORAGE_KEYS.STATS);
+      return data ? JSON.parse(data) : {};
+    }
 
-      if (saved !== null) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) {
-            valuesToCheck = parsed;
-          }
-        } catch (e) {
-          console.warn("定着度フィルターの復元に失敗しました", e);
-        }
+    function updateQuestionStat(id, isCorrect) {
+      const stats = getStoredStats();
+      if (!stats[id]) {
+        stats[id] = { attempts: 0, correct: 0, lastCorrect: null };
       }
+      stats[id].attempts += 1;
+      if (isCorrect) {
+        stats[id].correct += 1;
+      }
+      stats[id].lastCorrect = isCorrect;
+      localStorage.setItem(STORAGE_KEYS.STATS, JSON.stringify(stats));
+    }
 
-      const checkboxes = document.querySelectorAll("#level-checkbox-group input[type='checkbox']");
-      checkboxes.forEach(cb => {
-        cb.checked = valuesToCheck.includes(cb.value);
+    function restoreFilters() {
+      // 定着度フィルターの復元
+      const savedLevel = localStorage.getItem(STORAGE_KEYS.LEVEL_FILTER);
+      let levelValues = DEFAULT_LEVEL_FILTER;
+      if (savedLevel !== null) {
+        try {
+          const parsed = JSON.parse(savedLevel);
+          if (Array.isArray(parsed)) levelValues = parsed;
+        } catch (e) {}
+      }
+      document.querySelectorAll("#level-checkbox-group input[type='checkbox']").forEach(cb => {
+        cb.checked = levelValues.includes(cb.value);
+      });
+
+      // 正答率フィルターの復元
+      const savedAcc = localStorage.getItem(STORAGE_KEYS.ACCURACY_FILTER);
+      let accValues = DEFAULT_ACCURACY_FILTER;
+      if (savedAcc !== null) {
+        try {
+          const parsed = JSON.parse(savedAcc);
+          if (Array.isArray(parsed)) accValues = parsed;
+        } catch (e) {}
+      }
+      document.querySelectorAll("#accuracy-checkbox-group input[type='checkbox']").forEach(cb => {
+        cb.checked = accValues.includes(cb.value);
       });
     }
 
-    function saveLevelFilters() {
-      const selected = getSelectedValues("level-checkbox-group");
-      localStorage.setItem(STORAGE_KEYS.LEVEL_FILTER, JSON.stringify(selected));
+    function saveFilters() {
+      const selectedLevel = getSelectedValues("level-checkbox-group");
+      localStorage.setItem(STORAGE_KEYS.LEVEL_FILTER, JSON.stringify(selectedLevel));
+
+      const selectedAcc = getSelectedValues("accuracy-checkbox-group");
+      localStorage.setItem(STORAGE_KEYS.ACCURACY_FILTER, JSON.stringify(selectedAcc));
     }
 
     function parseCSVRecords(text) {
@@ -784,7 +844,7 @@
     }
 
     async function initQuizData() {
-      restoreLevelFilters();
+      restoreFilters();
 
       const cachedData = getCachedQuizData();
 
@@ -928,8 +988,13 @@
       const includeUnattempted = levelCheckboxes.includes("unattempted");
       const selectedLevels = levelCheckboxes.filter(v => v !== "unattempted").map(v => parseInt(v, 10));
 
+      const accCheckboxes = getSelectedValues("accuracy-checkbox-group");
+      const onlyLastWrong = accCheckboxes.includes("last_wrong");
+      const accBrackets = accCheckboxes.filter(v => v !== "last_wrong");
+
       const levels = getStoredLevels();
       const counts = getStoredCounts();
+      const stats = getStoredStats();
 
       return allQuizData.filter(q => {
         const sourceMatch = selectedSources.includes(q.source);
@@ -945,12 +1010,33 @@
           levelMatch = selectedLevels.includes(currentLevel);
         }
 
-        return sourceMatch && categoryMatch && levelMatch;
+        // 正答率・直近の正誤による絞り込み
+        const qStat = stats[q.id];
+        if (onlyLastWrong) {
+          if (!qStat || qStat.lastCorrect !== false) {
+            return false;
+          }
+        }
+
+        let accMatch = false;
+        if (accBrackets.length === 0) {
+          // 帯域のチェックがすべて外れている場合、「前回間違えた問題のみ」がONなら通す
+          accMatch = onlyLastWrong;
+        } else if (!qStat || qStat.attempts === 0) {
+          accMatch = accBrackets.includes("no_record");
+        } else {
+          const rate = Math.round((qStat.correct / qStat.attempts) * 100);
+          if (rate < 50 && accBrackets.includes("low")) accMatch = true;
+          if (rate >= 50 && rate < 80 && accBrackets.includes("mid")) accMatch = true;
+          if (rate >= 80 && accBrackets.includes("high")) accMatch = true;
+        }
+
+        return sourceMatch && categoryMatch && levelMatch && accMatch;
       });
     }
 
     function onFilterChange() {
-      saveLevelFilters();
+      saveFilters();
       const filtered = getFilteredQuizData();
       document.getElementById("target-count-info").innerText = `条件に合う出題対象: ${filtered.length}問`;
     }
@@ -1031,8 +1117,8 @@
       currentQuizSet = selected;
       currentQuestionIndex = 0;
       rememberedCount = 0;
-      choiceQuestionCount = 0;
-      choiceCorrectCount = 0;
+      sessionCorrectCount = 0;
+      currentChoiceIsCorrect = null;
       currentRoundWrongQuestions = [];
 
       showScreen("quiz-screen");
@@ -1044,8 +1130,8 @@
       currentQuizSet = shuffleArray(currentRoundWrongQuestions);
       currentQuestionIndex = 0;
       rememberedCount = 0;
-      choiceQuestionCount = 0;
-      choiceCorrectCount = 0;
+      sessionCorrectCount = 0;
+      currentChoiceIsCorrect = null;
       currentRoundWrongQuestions = [];
 
       showScreen("quiz-screen");
@@ -1054,8 +1140,21 @@
 
     function loadQuestion() {
       const currentQuiz = currentQuizSet[currentQuestionIndex];
+      currentChoiceIsCorrect = null;
 
       document.getElementById("quiz-progress").innerText = `問題 ${currentQuestionIndex + 1} / ${currentQuizSet.length}`;
+
+      // 問題ごとの正答率バッジ表示
+      const stats = getStoredStats();
+      const qStat = stats[currentQuiz.id];
+      const accBadge = document.getElementById("acc-badge");
+      if (qStat && qStat.attempts > 0) {
+        const rate = Math.round((qStat.correct / qStat.attempts) * 100);
+        accBadge.innerText = `正答率 ${rate}% (${qStat.correct}/${qStat.attempts})`;
+        accBadge.style.display = "inline-block";
+      } else {
+        accBadge.style.display = "none";
+      }
 
       const modeBadge = document.getElementById("mode-badge");
       modeBadge.innerText = currentQuiz.isMultipleChoice ? "選択式" : "一問一答";
@@ -1122,11 +1221,7 @@
       const currentQuiz = currentQuizSet[currentQuestionIndex];
       const buttons = document.querySelectorAll("#choices-container .choice-btn");
       const isCorrect = selectedText === currentQuiz.answer;
-
-      choiceQuestionCount++;
-      if (isCorrect) {
-        choiceCorrectCount++;
-      }
+      currentChoiceIsCorrect = isCorrect;
 
       buttons.forEach(btn => {
         btn.disabled = true;
@@ -1163,6 +1258,17 @@
 
       setQuestionLevel(currentQuiz.id, level);
 
+      // 正誤判定：選択式は選択肢の結果、一問一答は「◯覚えた(2)」「◎完璧(3)」を正解とする
+      const isCorrect = currentQuiz.isMultipleChoice
+        ? Boolean(currentChoiceIsCorrect)
+        : (level >= 2);
+
+      updateQuestionStat(currentQuiz.id, isCorrect);
+
+      if (isCorrect) {
+        sessionCorrectCount++;
+      }
+
       if (level >= 2) {
         rememberedCount++;
       } else {
@@ -1180,6 +1286,7 @@
 
     function showFinishScreen() {
       const total = currentQuizSet.length;
+      const accuracyRate = Math.round((sessionCorrectCount / total) * 100);
       const retentionRate = Math.round((rememberedCount / total) * 100);
 
       const mainLabelEl = document.getElementById("main-score-label");
@@ -1187,21 +1294,11 @@
       const rateTextEl = document.getElementById("rate-text");
       const subScoreEl = document.getElementById("sub-score-text");
 
-      if (choiceQuestionCount > 0) {
-        // 選択式問題がある場合は「正答率」をメインで大きく表示
-        const accuracyRate = Math.round((choiceCorrectCount / choiceQuestionCount) * 100);
-        mainLabelEl.innerText = "今回の正答率";
-        scoreTextEl.innerText = `${choiceCorrectCount} / ${choiceQuestionCount} 問`;
-        rateTextEl.innerText = `${accuracyRate}%`;
-        subScoreEl.innerText = `定着度（◯覚えた・◎完璧）: ${rememberedCount} / ${total} 問（${retentionRate}%）`;
-        subScoreEl.style.display = "block";
-      } else {
-        // 一問一答のみの場合は定着率を表示
-        mainLabelEl.innerText = "今回「◯覚えた」または「◎完璧」になった割合";
-        scoreTextEl.innerText = `${rememberedCount} / ${total} 問`;
-        rateTextEl.innerText = `${retentionRate}%`;
-        subScoreEl.style.display = "none";
-      }
+      mainLabelEl.innerText = "今回の正答率";
+      scoreTextEl.innerText = `${sessionCorrectCount} / ${total} 問`;
+      rateTextEl.innerText = `${accuracyRate}%`;
+      subScoreEl.innerText = `定着度（◯覚えた・◎完璧）: ${rememberedCount} / ${total} 問（${retentionRate}%）`;
+      subScoreEl.style.display = "block";
 
       const retryBtn = document.getElementById("retry-wrong-btn");
       if (currentRoundWrongQuestions.length > 0) {
@@ -1211,7 +1308,7 @@
         retryBtn.style.display = "none";
       }
 
-      saveHistoryRecord(currentCourseName, rememberedCount, total, retentionRate, choiceCorrectCount, choiceQuestionCount);
+      saveHistoryRecord(currentCourseName, rememberedCount, total, retentionRate, sessionCorrectCount, total);
       showScreen("finish-screen");
     }
 
@@ -1394,7 +1491,9 @@
         localStorage.removeItem(STORAGE_KEYS.COUNTS);
         localStorage.removeItem(STORAGE_KEYS.CACHE);
         localStorage.removeItem(STORAGE_KEYS.LEVEL_FILTER);
-        restoreLevelFilters();
+        localStorage.removeItem(STORAGE_KEYS.ACCURACY_FILTER);
+        localStorage.removeItem(STORAGE_KEYS.STATS);
+        restoreFilters();
         renderHistoryList();
       }
     }
