@@ -119,6 +119,34 @@
       cursor: pointer;
     }
 
+    .count-filter-row {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .count-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.9rem;
+      color: #333;
+    }
+
+    .count-number-input {
+      width: 84px;
+      padding: 8px 10px;
+      font-size: 0.95rem;
+      border: 1px solid #ced4da;
+      border-radius: 6px;
+      text-align: right;
+    }
+
+    .count-number-input:disabled {
+      background-color: #f1f3f5;
+      color: #999;
+    }
+
     .menu-btn-container {
       display: flex;
       flex-direction: column;
@@ -416,7 +444,6 @@
       margin-bottom: 16px;
     }
 
-    /* 履歴タブ＆リストのスタイル */
     .history-tabs {
       display: flex;
       background-color: #f1f3f5;
@@ -600,6 +627,35 @@
           </div>
         </div>
 
+        <div class="filter-box">
+          <div class="filter-header" onclick="toggleAccordion('attempt-count-content', 'attempt-count-icon')">
+            <span class="filter-title-text">⑤ 実施回数で絞り込み</span>
+            <span class="toggle-icon" id="attempt-count-icon">▼</span>
+          </div>
+          <div class="filter-content" id="attempt-count-content">
+            <div class="count-filter-row">
+              <label class="filter-label">
+                <input type="checkbox" id="attempt-unlimited-checkbox" checked onchange="onAttemptFilterChange()">
+                制限なし（すべて）
+              </label>
+              <div class="count-input-wrap">
+                <input
+                  type="number"
+                  id="max-attempt-input"
+                  class="count-number-input"
+                  min="0"
+                  step="1"
+                  value="5"
+                  disabled
+                  oninput="onFilterChange()"
+                  onchange="onFilterChange()"
+                >
+                <span>回以下（0で未実施のみ）</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div style="text-align: center;">
           <div class="count-info" id="target-count-info">対象問題数: 0問</div>
           <div class="sync-status" id="sync-status"></div>
@@ -610,7 +666,6 @@
         <button class="menu-btn" onclick="startQuiz(5)">5問挑戦コース</button>
         <button class="menu-btn" onclick="startQuiz(10)">10問挑戦コース</button>
         <button class="menu-btn" onclick="startQuiz(20)">20問挑戦コース</button>
-        <button class="menu-btn" onclick="startQuiz('all')">全問挑戦コース</button>
         <button class="sub-btn" onclick="showHistoryScreen()">学習ログを見る</button>
       </div>
     </div>
@@ -684,11 +739,13 @@
       HISTORY: "tokyo_city_guide_history",
       LEVEL_FILTER: "tokyo_city_guide_level_filter",
       ACCURACY_FILTER: "tokyo_city_guide_accuracy_filter",
+      ATTEMPT_FILTER: "tokyo_city_guide_attempt_filter",
       STATS: "tokyo_city_guide_question_stats"
     };
 
     const DEFAULT_LEVEL_FILTER = ["unattempted", "0"];
     const DEFAULT_ACCURACY_FILTER = ["no_record", "low", "mid", "high"];
+    const DEFAULT_ATTEMPT_FILTER = { unlimited: true, maxCount: 5 };
 
     let allQuizData = [];
     let currentQuizSet = [];
@@ -744,6 +801,25 @@
       document.querySelectorAll("#accuracy-checkbox-group input[type='checkbox']").forEach(cb => {
         cb.checked = accValues.includes(cb.value);
       });
+
+      // 実施回数フィルターの復元
+      const savedAttempt = localStorage.getItem(STORAGE_KEYS.ATTEMPT_FILTER);
+      let attemptSetting = { ...DEFAULT_ATTEMPT_FILTER };
+      if (savedAttempt !== null) {
+        try {
+          const parsed = JSON.parse(savedAttempt);
+          if (parsed && typeof parsed === "object") {
+            attemptSetting.unlimited = parsed.unlimited !== undefined ? Boolean(parsed.unlimited) : true;
+            const num = parseInt(parsed.maxCount, 10);
+            attemptSetting.maxCount = (!isNaN(num) && num >= 0) ? num : 5;
+          }
+        } catch (e) {}
+      }
+      const unlimitedCb = document.getElementById("attempt-unlimited-checkbox");
+      const maxInput = document.getElementById("max-attempt-input");
+      unlimitedCb.checked = attemptSetting.unlimited;
+      maxInput.value = attemptSetting.maxCount;
+      maxInput.disabled = attemptSetting.unlimited;
     }
 
     function saveFilters() {
@@ -752,6 +828,22 @@
 
       const selectedAcc = getSelectedValues("accuracy-checkbox-group");
       localStorage.setItem(STORAGE_KEYS.ACCURACY_FILTER, JSON.stringify(selectedAcc));
+
+      const unlimitedCb = document.getElementById("attempt-unlimited-checkbox");
+      const maxInput = document.getElementById("max-attempt-input");
+      const rawVal = parseInt(maxInput.value, 10);
+      const maxCount = (!isNaN(rawVal) && rawVal >= 0) ? rawVal : 0;
+      localStorage.setItem(STORAGE_KEYS.ATTEMPT_FILTER, JSON.stringify({
+        unlimited: unlimitedCb.checked,
+        maxCount: maxCount
+      }));
+    }
+
+    function onAttemptFilterChange() {
+      const unlimitedCb = document.getElementById("attempt-unlimited-checkbox");
+      const maxInput = document.getElementById("max-attempt-input");
+      maxInput.disabled = unlimitedCb.checked;
+      onFilterChange();
     }
 
     function parseCSVRecords(text) {
@@ -992,6 +1084,12 @@
       const onlyLastWrong = accCheckboxes.includes("last_wrong");
       const accBrackets = accCheckboxes.filter(v => v !== "last_wrong");
 
+      const unlimitedCb = document.getElementById("attempt-unlimited-checkbox");
+      const maxInput = document.getElementById("max-attempt-input");
+      const isAttemptUnlimited = unlimitedCb ? unlimitedCb.checked : true;
+      const parsedMax = maxInput ? parseInt(maxInput.value, 10) : NaN;
+      const maxAttemptCount = (!isNaN(parsedMax) && parsedMax >= 0) ? parsedMax : 0;
+
       const levels = getStoredLevels();
       const counts = getStoredCounts();
       const stats = getStoredStats();
@@ -1020,7 +1118,6 @@
 
         let accMatch = false;
         if (accBrackets.length === 0) {
-          // 帯域のチェックがすべて外れている場合、「前回間違えた問題のみ」がONなら通す
           accMatch = onlyLastWrong;
         } else if (!qStat || qStat.attempts === 0) {
           accMatch = accBrackets.includes("no_record");
@@ -1031,7 +1128,10 @@
           if (rate >= 80 && accBrackets.includes("high")) accMatch = true;
         }
 
-        return sourceMatch && categoryMatch && levelMatch && accMatch;
+        // 実施回数（〜回以下）による絞り込み
+        const attemptMatch = isAttemptUnlimited || (playCount <= maxAttemptCount);
+
+        return sourceMatch && categoryMatch && levelMatch && accMatch && attemptMatch;
       });
     }
 
@@ -1074,7 +1174,7 @@
     }
 
     function selectQuestionsLeastServed(dataArray, count) {
-      if (count === 'all' || count >= dataArray.length) {
+      if (count >= dataArray.length) {
         return shuffleArray(dataArray);
       }
 
@@ -1103,14 +1203,8 @@
         return;
       }
 
-      let selected = [];
-      if (count === 'all') {
-        selected = shuffleArray(filteredData);
-        currentCourseName = "全問コース";
-      } else {
-        selected = selectQuestionsLeastServed(filteredData, count);
-        currentCourseName = `${count}問コース`;
-      }
+      const selected = selectQuestionsLeastServed(filteredData, count);
+      currentCourseName = `${count}問コース`;
 
       incrementQuestionCounts(selected);
 
@@ -1144,7 +1238,6 @@
 
       document.getElementById("quiz-progress").innerText = `問題 ${currentQuestionIndex + 1} / ${currentQuizSet.length}`;
 
-      // 問題ごとの正答率バッジ表示
       const stats = getStoredStats();
       const qStat = stats[currentQuiz.id];
       const accBadge = document.getElementById("acc-badge");
@@ -1258,7 +1351,6 @@
 
       setQuestionLevel(currentQuiz.id, level);
 
-      // 正誤判定：選択式は選択肢の結果、一問一答は「◯覚えた(2)」「◎完璧(3)」を正解とする
       const isCorrect = currentQuiz.isMultipleChoice
         ? Boolean(currentChoiceIsCorrect)
         : (level >= 2);
@@ -1401,7 +1493,6 @@
           historyList.appendChild(li);
         });
       } else {
-        // 日ごとの集計
         const dailyMap = new Map();
 
         history.forEach(item => {
@@ -1492,6 +1583,7 @@
         localStorage.removeItem(STORAGE_KEYS.CACHE);
         localStorage.removeItem(STORAGE_KEYS.LEVEL_FILTER);
         localStorage.removeItem(STORAGE_KEYS.ACCURACY_FILTER);
+        localStorage.removeItem(STORAGE_KEYS.ATTEMPT_FILTER);
         localStorage.removeItem(STORAGE_KEYS.STATS);
         restoreFilters();
         renderHistoryList();
