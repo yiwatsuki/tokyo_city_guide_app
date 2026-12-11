@@ -133,18 +133,90 @@
       color: #333;
     }
 
-    .count-number-input {
-      width: 84px;
-      padding: 8px 10px;
-      font-size: 0.95rem;
+    .dial-stepper {
+      display: inline-flex;
+      align-items: stretch;
       border: 1px solid #ced4da;
-      border-radius: 6px;
-      text-align: right;
+      border-radius: 8px;
+      overflow: hidden;
+      background-color: #ffffff;
+    }
+
+    .dial-stepper.disabled {
+      background-color: #f1f3f5;
+      border-color: #dee2e6;
+    }
+
+    .count-number-input {
+      width: 56px;
+      padding: 6px 8px;
+      font-size: 1rem;
+      font-weight: bold;
+      border: none;
+      text-align: center;
+      color: #333;
+      background: transparent;
+      -moz-appearance: textfield;
+    }
+
+    .count-number-input::-webkit-outer-spin-button,
+    .count-number-input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .count-number-input:focus {
+      outline: none;
     }
 
     .count-number-input:disabled {
-      background-color: #f1f3f5;
       color: #999;
+    }
+
+    .dial-btn-group {
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid #ced4da;
+    }
+
+    .dial-stepper.disabled .dial-btn-group {
+      border-left-color: #dee2e6;
+    }
+
+    .dial-btn {
+      width: 32px;
+      height: 19px;
+      padding: 0;
+      border: none;
+      background-color: #f8f9fa;
+      color: #333;
+      font-size: 0.7rem;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      transition: background-color 0.15s;
+    }
+
+    .dial-btn:first-child {
+      border-bottom: 1px solid #ced4da;
+    }
+
+    .dial-btn:hover:not(:disabled) {
+      background-color: #e2e6ea;
+    }
+
+    .dial-btn:active:not(:disabled) {
+      background-color: #0071e3;
+      color: #ffffff;
+    }
+
+    .dial-btn:disabled {
+      background-color: #f1f3f5;
+      color: #adb5bd;
+      cursor: default;
     }
 
     .menu-btn-container {
@@ -639,17 +711,23 @@
                 制限なし（すべて）
               </label>
               <div class="count-input-wrap">
-                <input
-                  type="number"
-                  id="max-attempt-input"
-                  class="count-number-input"
-                  min="0"
-                  step="1"
-                  value="5"
-                  disabled
-                  oninput="onFilterChange()"
-                  onchange="onFilterChange()"
-                >
+                <div class="dial-stepper disabled" id="attempt-dial-stepper">
+                  <input
+                    type="number"
+                    id="max-attempt-input"
+                    class="count-number-input"
+                    min="0"
+                    step="1"
+                    value="5"
+                    disabled
+                    oninput="onFilterChange()"
+                    onchange="onFilterChange()"
+                  >
+                  <div class="dial-btn-group">
+                    <button type="button" class="dial-btn" id="dial-up-btn" onclick="stepMaxAttempt(1)" disabled aria-label="回数を増やす">▲</button>
+                    <button type="button" class="dial-btn" id="dial-down-btn" onclick="stepMaxAttempt(-1)" disabled aria-label="回数を減らす">▼</button>
+                  </div>
+                </div>
                 <span>回以下（0で未実施のみ）</span>
               </div>
             </div>
@@ -775,6 +853,30 @@
       localStorage.setItem(STORAGE_KEYS.STATS, JSON.stringify(stats));
     }
 
+    function setAttemptControlsDisabled(disabled) {
+      const stepper = document.getElementById("attempt-dial-stepper");
+      const maxInput = document.getElementById("max-attempt-input");
+      const upBtn = document.getElementById("dial-up-btn");
+      const downBtn = document.getElementById("dial-down-btn");
+
+      stepper.classList.toggle("disabled", disabled);
+      maxInput.disabled = disabled;
+      upBtn.disabled = disabled;
+      downBtn.disabled = disabled;
+    }
+
+    function stepMaxAttempt(delta) {
+      const unlimitedCb = document.getElementById("attempt-unlimited-checkbox");
+      if (unlimitedCb.checked) return;
+
+      const maxInput = document.getElementById("max-attempt-input");
+      const current = parseInt(maxInput.value, 10);
+      const base = isNaN(current) ? 0 : current;
+      const next = Math.max(0, base + delta);
+      maxInput.value = next;
+      onFilterChange();
+    }
+
     function restoreFilters() {
       // 定着度フィルターの復元
       const savedLevel = localStorage.getItem(STORAGE_KEYS.LEVEL_FILTER);
@@ -819,7 +921,7 @@
       const maxInput = document.getElementById("max-attempt-input");
       unlimitedCb.checked = attemptSetting.unlimited;
       maxInput.value = attemptSetting.maxCount;
-      maxInput.disabled = attemptSetting.unlimited;
+      setAttemptControlsDisabled(attemptSetting.unlimited);
     }
 
     function saveFilters() {
@@ -841,8 +943,7 @@
 
     function onAttemptFilterChange() {
       const unlimitedCb = document.getElementById("attempt-unlimited-checkbox");
-      const maxInput = document.getElementById("max-attempt-input");
-      maxInput.disabled = unlimitedCb.checked;
+      setAttemptControlsDisabled(unlimitedCb.checked);
       onFilterChange();
     }
 
@@ -1576,18 +1677,24 @@
     }
 
     function clearHistory() {
-      if (confirm("過去の履歴・記憶状態・出題記録を初期化しますか？")) {
-        localStorage.removeItem(STORAGE_KEYS.HISTORY);
-        localStorage.removeItem(STORAGE_KEYS.LEVELS);
-        localStorage.removeItem(STORAGE_KEYS.COUNTS);
-        localStorage.removeItem(STORAGE_KEYS.CACHE);
-        localStorage.removeItem(STORAGE_KEYS.LEVEL_FILTER);
-        localStorage.removeItem(STORAGE_KEYS.ACCURACY_FILTER);
-        localStorage.removeItem(STORAGE_KEYS.ATTEMPT_FILTER);
-        localStorage.removeItem(STORAGE_KEYS.STATS);
-        restoreFilters();
-        renderHistoryList();
+      if (!confirm("過去の履歴・記憶状態・出題記録を初期化しますか？\n（※この操作は取り消せません）")) {
+        return;
       }
+      if (!confirm("【最終確認】本当にすべての学習データを削除して初期状態に戻しますか？")) {
+        return;
+      }
+
+      localStorage.removeItem(STORAGE_KEYS.HISTORY);
+      localStorage.removeItem(STORAGE_KEYS.LEVELS);
+      localStorage.removeItem(STORAGE_KEYS.COUNTS);
+      localStorage.removeItem(STORAGE_KEYS.CACHE);
+      localStorage.removeItem(STORAGE_KEYS.LEVEL_FILTER);
+      localStorage.removeItem(STORAGE_KEYS.ACCURACY_FILTER);
+      localStorage.removeItem(STORAGE_KEYS.ATTEMPT_FILTER);
+      localStorage.removeItem(STORAGE_KEYS.STATS);
+      restoreFilters();
+      renderHistoryList();
+      alert("初期化が完了しました。");
     }
 
     initQuizData();
