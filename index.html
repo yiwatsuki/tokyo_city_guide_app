@@ -110,6 +110,12 @@
       gap: 8px 12px;
     }
 
+    .checkbox-group-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px 10px;
+    }
+
     .filter-label {
       font-size: 0.85rem;
       color: #333;
@@ -689,14 +695,16 @@
             <div class="filter-action-bar">
               <button class="filter-toggle-btn" onclick="toggleAllCheckboxes('accuracy-checkbox-group')">全選択/解除</button>
             </div>
-            <div class="checkbox-group" id="accuracy-checkbox-group">
-              <label class="filter-label"><input type="checkbox" value="last_wrong" onchange="onFilterChange()"> ❌ 前回間違えた問題のみ</label>
-              <label class="filter-label"><input type="checkbox" value="no_record" checked onchange="onFilterChange()"> 🆕 正誤記録なし</label>
-              <label class="filter-label"><input type="checkbox" value="low" checked onchange="onFilterChange()"> 📉 正答率 50%未満</label>
-              <label class="filter-label"><input type="checkbox" value="mid_low" checked onchange="onFilterChange()"> 📊 正答率 50〜66%</label>
-              <label class="filter-label"><input type="checkbox" value="mid_high" checked onchange="onFilterChange()"> 📊 正答率 67〜79%</label>
-              <label class="filter-label"><input type="checkbox" value="high" checked onchange="onFilterChange()"> 📈 正答率 80〜99%</label>
-              <label class="filter-label"><input type="checkbox" value="perfect" checked onchange="onFilterChange()"> 💯 正答率 100%</label>
+            <div class="checkbox-group-grid" id="accuracy-checkbox-group">
+              <label class="filter-label"><input type="checkbox" value="last_wrong" onchange="onFilterChange()"> ❌ 前回間違えた</label>
+              <label class="filter-label"><input type="checkbox" value="no_record" checked onchange="onFilterChange()"> 🆕 記録なし</label>
+              <label class="filter-label"><input type="checkbox" value="low" checked onchange="onFilterChange()"> 📉 50%未満</label>
+              <label class="filter-label"><input type="checkbox" value="rate_50s" checked onchange="onFilterChange()"> 📊 50〜59%</label>
+              <label class="filter-label"><input type="checkbox" value="rate_60s" checked onchange="onFilterChange()"> 📊 60〜69%</label>
+              <label class="filter-label"><input type="checkbox" value="rate_70s" checked onchange="onFilterChange()"> 📊 70〜79%</label>
+              <label class="filter-label"><input type="checkbox" value="rate_80s" checked onchange="onFilterChange()"> 📈 80〜89%</label>
+              <label class="filter-label"><input type="checkbox" value="rate_90s" checked onchange="onFilterChange()"> 📈 90〜99%</label>
+              <label class="filter-label"><input type="checkbox" value="perfect" checked onchange="onFilterChange()"> 💯 100%</label>
             </div>
           </div>
         </div>
@@ -824,7 +832,7 @@
     };
 
     const DEFAULT_LEVEL_FILTER = ["unattempted", "0"];
-    const DEFAULT_ACCURACY_FILTER = ["no_record", "low", "mid_low", "mid_high", "high", "perfect"];
+    const DEFAULT_ACCURACY_FILTER = ["no_record", "low", "rate_50s", "rate_60s", "rate_70s", "rate_80s", "rate_90s", "perfect"];
     const DEFAULT_ATTEMPT_FILTER = { unlimited: true, maxCount: 5 };
 
     let allQuizData = [];
@@ -879,6 +887,25 @@
       onFilterChange();
     }
 
+    function migrateAccuracyFilterValues(values) {
+      const migrated = new Set();
+      values.forEach(v => {
+        if (v === "mid_low") {
+          migrated.add("rate_50s");
+          migrated.add("rate_60s");
+        } else if (v === "mid_high") {
+          migrated.add("rate_60s");
+          migrated.add("rate_70s");
+        } else if (v === "high") {
+          migrated.add("rate_80s");
+          migrated.add("rate_90s");
+        } else {
+          migrated.add(v);
+        }
+      });
+      return Array.from(migrated);
+    }
+
     function restoreFilters() {
       const savedLevel = localStorage.getItem(STORAGE_KEYS.LEVEL_FILTER);
       let levelValues = DEFAULT_LEVEL_FILTER;
@@ -897,7 +924,9 @@
       if (savedAcc !== null) {
         try {
           const parsed = JSON.parse(savedAcc);
-          if (Array.isArray(parsed)) accValues = parsed;
+          if (Array.isArray(parsed)) {
+            accValues = migrateAccuracyFilterValues(parsed);
+          }
         } catch (e) {}
       }
       document.querySelectorAll("#accuracy-checkbox-group input[type='checkbox']").forEach(cb => {
@@ -1208,7 +1237,7 @@
           levelMatch = selectedLevels.includes(currentLevel);
         }
 
-        // 正答率・直近の正誤による絞り込み（案B：50%以上を細分化＋100%を独立）
+        // 正答率・直近の正誤による絞り込み（50%以上を10%刻み＋100%独立）
         const qStat = stats[q.id];
         if (onlyLastWrong) {
           if (!qStat || qStat.lastCorrect !== false) {
@@ -1224,9 +1253,11 @@
         } else {
           const rate = Math.round((qStat.correct / qStat.attempts) * 100);
           if (rate < 50 && accBrackets.includes("low")) accMatch = true;
-          if (rate >= 50 && rate < 67 && accBrackets.includes("mid_low")) accMatch = true;
-          if (rate >= 67 && rate < 80 && accBrackets.includes("mid_high")) accMatch = true;
-          if (rate >= 80 && rate < 100 && accBrackets.includes("high")) accMatch = true;
+          if (rate >= 50 && rate < 60 && accBrackets.includes("rate_50s")) accMatch = true;
+          if (rate >= 60 && rate < 70 && accBrackets.includes("rate_60s")) accMatch = true;
+          if (rate >= 70 && rate < 80 && accBrackets.includes("rate_70s")) accMatch = true;
+          if (rate >= 80 && rate < 90 && accBrackets.includes("rate_80s")) accMatch = true;
+          if (rate >= 90 && rate < 100 && accBrackets.includes("rate_90s")) accMatch = true;
           if (rate === 100 && accBrackets.includes("perfect")) accMatch = true;
         }
 
